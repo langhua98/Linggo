@@ -74,6 +74,7 @@ public enum SessionBuilder {
     public struct FamilyGroup: Sendable {
         public var root: String?
         public var words: [DeckWord]
+        public init(root: String?, words: [DeckWord]) { self.root = root; self.words = words }
     }
 
     /// 顺序扫词表：root 变了或者满 6 个就断一组（对应 familyGroups）
