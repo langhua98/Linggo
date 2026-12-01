@@ -52,7 +52,11 @@ jobs:
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|will never)|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release-iphoneos/Linggo.app
+          # 链接错误的细节（未定义 / 重复符号）
+          grep -E -B2 -A12 "^(ld|Undefined symbols|duplicate symbol)|ld: " build.log | head -120 || true
+          # 只看 .app 目录不够：链接失败时资源照样拷进去，主程序却没有（出过一次）
+          grep -q "BUILD SUCCEEDED" build.log
+          test -f build/Build/Products/Release-iphoneos/Linggo.app/Linggo
 
       - name: 打包 ipa
         working-directory: ios
