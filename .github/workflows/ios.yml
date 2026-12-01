@@ -2,10 +2,10 @@
 # 产物是未签名的 Linggo-unsigned.ipa，下载后用 SideStore / AltStore / Sideloadly 等自签工具安装。
 name: iOS build
 
+# 只在 push 时跑：同一提交 push + pull_request 各跑一次会抢免费 macOS 机器，
+# 实测经常有一路排不到机器被取消（PR 上照样显示这一路的结果）
 on:
   push:
-    paths: ['ios/**', '.github/workflows/ios.yml']
-  pull_request:
     paths: ['ios/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 
