@@ -16,6 +16,8 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
+    permissions:
+      contents: write   # 更新 ios-latest 预发布版
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +62,20 @@ jobs:
           name: Linggo-unsigned-ipa
           path: ios/Linggo-unsigned.ipa
           retention-days: 30
+
+      # 固定直链：https://github.com/<仓库>/releases/download/ios-latest/Linggo.ipa
+      # 每次推送编译成功就把 ios-latest 换成这次的 ipa（先删后建，地址不变；SideStore 可直接用这个网址安装）
+      - name: 发布到 ios-latest 预发布版
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp ios/Linggo-unsigned.ipa Linggo.ipa
+          gh release delete ios-latest --cleanup-tag -y || true
+          gh release create ios-latest Linggo.ipa --prerelease --target "$GITHUB_SHA" \
+            --title "iOS 最新测试版（未签名）" \
+            --notes "分支 ${GITHUB_REF_NAME} 的 ${GITHUB_SHA::7} 编译。未签名，需用 SideStore / AltStore / Sideloadly 自签名安装。"
 
       - name: 上传编译日志（失败时排查用）
         if: failure()
