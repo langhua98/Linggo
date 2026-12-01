@@ -38,10 +38,14 @@ final class WordAudio: NSObject, ObservableObject {
         state = .loading(word)
         activate()
         Task { @MainActor in
-            if AppSettings.shared.engine == .kokoro {
+            let engine = AppSettings.shared.engine
+            if engine == .kokoro || (engine == .localKokoro && LocalKokoroModel.isInstalled) {
                 let voice = AppSettings.shared.kokoroVoice
                 let clip = await withTaskGroup(of: KokoroClient.Clip?.self) { g -> KokoroClient.Clip? in
-                    g.addTask { try? await KokoroClient.shared.synth(word, voice: voice) }
+                    g.addTask {
+                        if engine == .localKokoro { return try? await LocalKokoro.shared.synth(word, voice: voice) }
+                        return try? await KokoroClient.shared.synth(word, voice: voice)
+                    }
                     g.addTask { try? await Task.sleep(for: .seconds(3.5)); return nil }
                     let first = await g.next() ?? nil
                     g.cancelAll()

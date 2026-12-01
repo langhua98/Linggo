@@ -39,7 +39,8 @@ final class ReadingPlayer: NSObject, ObservableObject {
     private var kokoroWords: [(range: NSRange, start: Double, end: Double)] = []
     private var kokoroOffset = 0
     private var kokoroFailedThisSession = false
-    private var usingKokoro: Bool { settings.engine == .kokoro && !kokoroFailedThisSession }
+    private var usingKokoro: Bool { settings.engine != .system && !kokoroFailedThisSession }
+    private var isLocal: Bool { settings.engine == .localKokoro }
 
     private override init() {
         super.init()
@@ -65,6 +66,8 @@ final class ReadingPlayer: NSObject, ObservableObject {
         updateNowPlaying()
         if settings.engine == .kokoro {
             Task { _ = await KokoroClient.shared.warm() }
+        } else if settings.engine == .localKokoro && LocalKokoroModel.isInstalled {
+            Task.detached(priority: .utility) { await LocalKokoro.shared.warm() }
         }
     }
 
@@ -164,7 +167,7 @@ final class ReadingPlayer: NSObject, ObservableObject {
 
     /// 改语速 / 换引擎 / 换音色后：在读就从当前句重新开始
     func settingsChanged() {
-        if settings.engine == .kokoro { kokoroFailedThisSession = false }
+        if settings.engine != .system { kokoroFailedThisSession = false }
         if isPlaying { play(from: sentenceIndex) }
     }
 
@@ -231,31 +234,51 @@ final class ReadingPlayer: NSObject, ObservableObject {
         let s = sentences[i] as NSString
         let off = min(max(0, offset), s.length)
         let text = off > 0 ? s.substring(from: off) : sentences[i]
+        let local = isLocal
         Task { @MainActor in
-            let cold = await KokoroClient.shared.maybeCold
-            let cachedAlready = await KokoroClient.shared.isCached(text, voice: voice)
-            if !cachedAlready && gen == generation {
-                status = cold ? "神经语音唤醒中，首次约需 30–60 秒…" : "正在生成语音…"
+            if local {
+                if !LocalKokoroModel.isInstalled {
+                    kokoroFailedThisSession = true
+                    flash("本地语音模型还没下载（设置 → 朗读），先用系统语音")
+                    playSystem(i, offset: off)
+                    return
+                }
+                let loaded = await LocalKokoro.shared.isLoaded
+                let cachedAlready = await LocalKokoro.shared.isCached(text, voice: voice)
+                if !cachedAlready && gen == generation { status = loaded ? nil : "正在加载本地语音模型…" }
+            } else {
+                let cold = await KokoroClient.shared.maybeCold
+                let cachedAlready = await KokoroClient.shared.isCached(text, voice: voice)
+                if !cachedAlready && gen == generation {
+                    status = cold ? "神经语音唤醒中，首次约需 30–60 秒…" : "正在生成语音…"
+                }
             }
             do {
-                let clip = try await KokoroClient.shared.synth(text, voice: voice)
+                let clip: KokoroClient.Clip
+                if local { clip = try await LocalKokoro.shared.synth(text, voice: voice) }
+                else { clip = try await KokoroClient.shared.synth(text, voice: voice) }
                 guard gen == generation, isPlaying else { return }
                 status = nil
                 try startClip(clip, sentence: i, offset: off)
                 // 预取后面几句
                 let ahead = (i + 1..<min(i + 1 + lookahead, sentences.count)).map { sentences[$0] }
-                await KokoroClient.shared.prefetch(ahead, voice: voice)
+                if local { await LocalKokoro.shared.prefetch(ahead, voice: voice) }
+                else { await KokoroClient.shared.prefetch(ahead, voice: voice) }
             } catch {
                 guard gen == generation else { return }
                 // 合成失败：本次会话改用系统语音，不让用户干等
                 kokoroFailedThisSession = true
-                status = "神经语音暂时不可用，已改用系统语音"
+                flash(local ? "本地语音出错（\(error.localizedDescription)），已改用系统语音" : "神经语音暂时不可用，已改用系统语音")
                 playSystem(i, offset: off)
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(3))
-                    if self.status == "神经语音暂时不可用，已改用系统语音" { self.status = nil }
-                }
             }
+        }
+    }
+
+    private func flash(_ message: String) {
+        status = message
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if self.status == message { self.status = nil }
         }
     }
 

@@ -18,7 +18,7 @@ jobs:
     runs-on: macos-15
     permissions:
       contents: write   # 更新 ios-latest 预发布版
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +28,10 @@ jobs:
           XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$XC"
           xcodebuild -version
+
+      # MLX（本地 Kokoro）要编译 Metal 着色器；Xcode 26 起 Metal 工具链需单独下载
+      - name: 安装 Metal 工具链
+        run: xcodebuild -downloadComponent MetalToolchain || true
 
       - name: 核心逻辑单元测试（FSRS / 分句 / 音节 / 组卡）
         working-directory: ios/LinggoCore
@@ -44,6 +48,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Linggo.xcodeproj -scheme Linggo -configuration Release \
+            -skipMacroValidation -skipPackagePluginValidation \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|will never)|BUILD (SUCCEEDED|FAILED)" || true

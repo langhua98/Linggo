@@ -101,6 +101,7 @@ struct VoiceSettingsSection: View {
                     ForEach(AppSettings.kokoroVoices, id: \.id) { Text($0.label).tag($0.id) }
                 }
             }
+            if settings.engine == .localKokoro { LocalModelRow() }
             VStack(alignment: .leading) {
                 Text("语速 \(String(format: "%.2g", settings.speed))×")
                 Slider(value: $settings.speed, in: 0.5...2.0, step: 0.05, onEditingChanged: { editing in
@@ -108,9 +109,14 @@ struct VoiceSettingsSection: View {
                 })
             }
         } header: { Text("朗读") } footer: {
-            Text(settings.engine == .system
-                 ? "想要更自然的声音：系统设置 → 辅助功能 → 朗读内容 → 声音 → 英语，下载「增强」或「高品质」语音。"
-                 : "Kokoro 需要联网，服务器空闲后首次唤醒约 30–60 秒；失败时自动改用系统语音。")
+            switch settings.engine {
+            case .system:
+                Text("想要更自然的声音：系统设置 → 辅助功能 → 朗读内容 → 声音 → 英语，下载「增强」或「高品质」语音。")
+            case .localKokoro:
+                Text("模型在手机上运行，离线可用、没有网络等待。首次需下载约 340 MB（建议连 Wi-Fi）。锁屏后改用 CPU 合成，会稍慢；跟不上时自动改用系统语音。")
+            case .kokoro:
+                Text("Kokoro 需要联网，服务器空闲后首次唤醒约 30–60 秒；失败时自动改用系统语音。")
+            }
         }
         .onAppear { voices = SystemVoices.english }
         .onChange(of: settings.engineRaw) { _, _ in player.settingsChanged() }
@@ -155,6 +161,40 @@ struct ReaderSettingsSheet: View {
             }
             .navigationTitle("阅读设置")
             .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+/// 本地 Kokoro 模型：下载 / 进度 / 删除
+struct LocalModelRow: View {
+    @ObservedObject private var model = LocalKokoroModel.shared
+
+    var body: some View {
+        switch model.state {
+        case .missing:
+            Button { model.download() } label: {
+                Label("下载本地语音模型（约 340 MB）", systemImage: "arrow.down.circle")
+            }
+        case .downloading(let p):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("下载中 \(Int(p * 100))%")
+                    Spacer()
+                    Button("取消") { model.cancel() }.font(.footnote)
+                }
+                ProgressView(value: p)
+            }
+        case .ready:
+            HStack {
+                Label("本地模型已就绪", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Spacer()
+                Button("删除", role: .destructive) { model.delete() }.font(.footnote)
+            }
+        case .failed(let msg):
+            VStack(alignment: .leading, spacing: 4) {
+                Text(msg).font(.footnote).foregroundStyle(.orange)
+                Button("重新下载") { model.download() }
+            }
         }
     }
 }

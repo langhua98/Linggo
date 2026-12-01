@@ -39,12 +39,13 @@ final class AppSettings: ObservableObject {
     }
 
     enum Engine: String, CaseIterable, Identifiable {
-        case system, kokoro
+        case system, localKokoro, kokoro
         var id: String { rawValue }
         var label: String {
             switch self {
             case .system: return "系统语音（离线）"
-            case .kokoro: return "Kokoro 神经语音（联网）"
+            case .localKokoro: return "Kokoro 本地（离线 · 推荐）"
+            case .kokoro: return "Kokoro 联网（服务器）"
             }
         }
     }

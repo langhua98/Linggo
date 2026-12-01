@@ -39,6 +39,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    // 内存吃紧：先放掉本地语音模型（约 330 MB），用到时再加载
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        Task { await LocalKokoro.shared.unload() }
+    }
+
     // 前台时也显示复习提醒
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
