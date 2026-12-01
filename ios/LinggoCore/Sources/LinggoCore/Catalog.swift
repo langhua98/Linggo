@@ -178,3 +178,34 @@ public enum DeckParser {
         return words
     }
 }
+
+// MARK: - Gutenberg 镜像（主站维护 / 限流时用）
+
+public enum GutenbergMirrors {
+    /// 官方镜像（同一套 1/2/3/123/ 目录结构）
+    public static let hosts = [
+        "https://gutenberg.pglaf.org",
+        "https://mirrors.xmission.com/gutenberg",
+        "https://mirror.csclub.uwaterloo.ca/gutenberg",
+    ]
+
+    /// 编号 → 镜像目录：521 → "5/2/521"，9 → "0/9"
+    public static func directory(_ id: Int) -> String {
+        let s = String(id)
+        if s.count == 1 { return "0/\(s)" }
+        return s.dropLast().map(String.init).joined(separator: "/") + "/" + s
+    }
+
+    /// 主站地址之外，可以依次尝试的镜像地址（文件名优先沿用原地址的，再试 -0.txt / .txt）
+    public static func candidates(for url: String, id: Int?) -> [String] {
+        guard let id = id ?? BookMeta.gutenbergID(from: url) else { return [] }
+        var names: [String] = []
+        let last = url.split(separator: "/").last.map(String.init) ?? ""
+        if url.contains("/files/"), last.hasSuffix(".txt") { names.append(last) }
+        for n in ["\(id)-0.txt", "\(id).txt"] where !names.contains(n) { names.append(n) }
+        let dir = directory(id)
+        var out: [String] = []
+        for n in names { for h in hosts { out.append("\(h)/\(dir)/\(n)") } }
+        return out
+    }
+}

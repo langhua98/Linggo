@@ -223,4 +223,16 @@ final class SessionTests: XCTestCase {
         let roots = try JSONDecoder().decode([RootMeta].self, from: appData("roots.json"))
         XCTAssertFalse(roots.isEmpty)
     }
+
+    func testGutenbergMirrors() {
+        XCTAssertEqual(GutenbergMirrors.directory(521), "5/2/521")
+        XCTAssertEqual(GutenbergMirrors.directory(9), "0/9")
+        XCTAssertEqual(GutenbergMirrors.directory(12), "1/12")
+        let c = GutenbergMirrors.candidates(for: "https://www.gutenberg.org/files/521/521-0.txt", id: nil)
+        XCTAssertEqual(c.first, "https://gutenberg.pglaf.org/5/2/521/521-0.txt")
+        XCTAssertTrue(c.contains("https://mirrors.xmission.com/gutenberg/5/2/521/521.txt"))
+        XCTAssertEqual(GutenbergMirrors.candidates(for: "https://www.gutenberg.org/ebooks/1342.txt.utf-8", id: nil).first,
+                       "https://gutenberg.pglaf.org/1/3/4/1342/1342-0.txt")
+        XCTAssertTrue(GutenbergMirrors.candidates(for: "local://x", id: nil).isEmpty)
+    }
 }

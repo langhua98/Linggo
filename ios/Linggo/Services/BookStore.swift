@@ -108,16 +108,19 @@ final class BookStore: ObservableObject {
         case .local:
             throw URLError(.fileDoesNotExist)
         case .gutenberg:
-            let raw = try await fetchWithFallback(book.url, key: book.url)
+            // 主站 → 官方镜像 → 自建 Worker（主站维护时会整站 503，2026-12 实际遇到过）
+            let mirrors = GutenbergMirrors.candidates(for: book.url, id: book.gutenbergID)
+            let raw = try await fetchWithFallback(book.url, key: book.url, mirrors: mirrors)
             let mark = book.mark
             return await Task.detached { TextProcessing.stripGutenberg(raw, mark: mark) }.value
         }
     }
 
-    /// 先直连；失败（含 15 秒没有新数据）再走自建 Worker
-    private func fetchWithFallback(_ url: String, key: String) async throws -> String {
+    /// 先直连，再试镜像；都失败（含 15 秒没有新数据）再走自建 Worker
+    private func fetchWithFallback(_ url: String, key: String, mirrors: [String] = []) async throws -> String {
         var candidates: [URL] = []
         if let u = URL(string: url) { candidates.append(u) }
+        candidates += mirrors.compactMap(URL.init(string:))
         if let enc = url.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
            let u = URL(string: "\(BookStore.workerProxy)/?url=\(enc)") { candidates.append(u) }
         var lastError: Error = URLError(.cannotConnectToHost)
@@ -145,6 +148,11 @@ final class BookStore: ObservableObject {
         let (bytes, resp) = try await URLSession.shared.bytes(for: req)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
+        }
+        // 要的是 .txt 却回了网页（维护页 / 验证页），当失败处理，换下一个地址
+        if url.path.hasSuffix(".txt") || url.query?.contains(".txt") == true,
+           (http.value(forHTTPHeaderField: "Content-Type") ?? "").contains("html") {
+            throw URLError(.cannotParseResponse)
         }
         let total = resp.expectedContentLength
         var data = Data()
