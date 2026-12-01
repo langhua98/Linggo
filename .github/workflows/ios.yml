@@ -57,6 +57,13 @@ jobs:
           # 只看 .app 目录不够：链接失败时资源照样拷进去，主程序却没有（出过一次）
           grep -q "BUILD SUCCEEDED" build.log
           test -f build/Build/Products/Release-iphoneos/Linggo.app/Linggo
+          # 主程序引用的每个 @rpath 动态库都必须在 Frameworks/ 里，否则一启动就崩
+          cd build/Build/Products/Release-iphoneos/Linggo.app
+          missing=0
+          for f in $(otool -L Linggo | awk '/@rpath\/.*\.framework/{print $1}' | sed 's|@rpath/||; s|/.*||'); do
+            if [ -d "Frameworks/$f" ]; then echo "已嵌入 $f"; else echo "::error::缺少 $f"; missing=1; fi
+          done
+          test $missing -eq 0
 
       - name: 打包 ipa
         working-directory: ios

@@ -36,6 +36,7 @@ targets:
       - package: LinggoCore
       - package: KokoroSwift
         product: KokoroSwift
+        embed: true   # 它是 .dynamic 产品，Xcode 不会自动拷进 Frameworks/，不嵌入启动就崩
       - package: mlx-swift
         product: MLX
       - package: MLXUtilsLibrary
