@@ -362,7 +362,7 @@ final class ReaderTableController: UITableViewController {
     }
 
     /// 点中的 (句子下标, 词)
-    private func word(at hit: Hit) -> (Int, WordToken?)? {
+    private func token(at hit: Hit) -> (Int, WordToken?)? {
         guard let i = hit.attrs[.linggoSentence] as? Int, let start = sentenceStarts[hit.row]?[i] else { return nil }
         return (i, Tokenizer.word(at: hit.charIndex - start, in: doc.sentences[i]))
     }
@@ -373,7 +373,7 @@ final class ReaderTableController: UITableViewController {
             if model.failed.contains(t) { model.retry(t) }
             return
         }
-        guard let w = word(at: h), let tok = w.1 else { return }
+        guard let w = token(at: h), let tok = w.1 else { return }
         let i = w.0
         if style.vocabMode && model.isMasked(sentence: i, token: tok) {
             model.reveal(sentence: i, location: tok.range.location)
@@ -385,7 +385,7 @@ final class ReaderTableController: UITableViewController {
 
     @objc private func onLong(_ g: UILongPressGestureRecognizer) {
         guard g.state == .began, let h = hit(at: g.location(in: tableView), strict: false),
-              let w = word(at: h) else { return }
+              let w = token(at: h) else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         onLongPress?(w.0, w.1?.range.location ?? 0)
     }

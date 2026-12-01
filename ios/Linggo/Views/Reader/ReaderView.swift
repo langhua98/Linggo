@@ -134,13 +134,13 @@ struct ReaderPlayerBar: View {
                 Text("\(Int(shown / Double(total) * 100))%")
                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).frame(width: 36, alignment: .leading)
                 Slider(value: Binding(get: { shown }, set: { dragging = $0 }),
-                       in: 0...Double(max(1, total - 1)), step: 1) { editing in
+                       in: 0...Double(max(1, total - 1)), step: 1, onEditingChanged: { editing in
                     if !editing, let d = dragging {
                         player.seek(to: Int(d))
                         onJump(Int(d))
                         dragging = nil
                     }
-                }
+                })
                 Text(dragging.flatMap { d in document.chapterIndex(forSentence: Int(d)).map { document.chapters[$0].title } } ?? "\(player.sentenceIndex + 1)/\(total)")
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1).frame(width: 74, alignment: .trailing)
             }

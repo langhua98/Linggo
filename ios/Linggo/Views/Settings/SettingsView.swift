@@ -103,9 +103,9 @@ struct VoiceSettingsSection: View {
             }
             VStack(alignment: .leading) {
                 Text("语速 \(String(format: "%.2g", settings.speed))×")
-                Slider(value: $settings.speed, in: 0.5...2.0, step: 0.05) { editing in
+                Slider(value: $settings.speed, in: 0.5...2.0, step: 0.05, onEditingChanged: { editing in
                     if !editing { player.settingsChanged() }
-                }
+                })
             }
         } header: { Text("朗读") } footer: {
             Text(settings.engine == .system
