@@ -23,7 +23,9 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0"
+    # 版本号：每次改完代码发布前都要升（用户要求）。小改动升第三位，新功能升第二位。
+    # 构建号 CURRENT_PROJECT_VERSION 由 CI 用运行序号覆盖，每次编译自动 +1。
+    MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:

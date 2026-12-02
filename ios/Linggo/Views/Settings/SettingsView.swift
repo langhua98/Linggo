@@ -58,7 +58,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
+                    LabeledContent("版本", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
                     Text("书源：Project Gutenberg、Standard Ebooks、Simple English Wikipedia。所有数据只存在这台手机上。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }

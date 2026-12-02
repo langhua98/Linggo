@@ -51,6 +51,7 @@ jobs:
             -skipMacroValidation -skipPackagePluginValidation \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|will never)|BUILD (SUCCEEDED|FAILED)" || true
           # 链接错误的细节（未定义 / 重复符号）
           grep -E -B2 -A12 "^(ld|Undefined symbols|duplicate symbol)|ld: " build.log | head -120 || true
@@ -88,9 +89,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cp ios/Linggo-unsigned.ipa Linggo.ipa
+          VER=$(grep -E '^\s*MARKETING_VERSION:' ios/project.yml | head -1 | sed -E 's/.*"(.*)".*/\1/')
           gh release delete ios-latest --cleanup-tag -y || true
           gh release create ios-latest Linggo.ipa --prerelease --target "$GITHUB_SHA" \
-            --title "iOS 最新测试版（未签名）" \
+            --title "iOS 测试版 ${VER} (${{ github.run_number }})" \
             --notes "分支 ${GITHUB_REF_NAME} 的 ${GITHUB_SHA::7} 编译。未签名，需用 SideStore / AltStore / Sideloadly 自签名安装。"
 
       - name: 上传编译日志（失败时排查用）
