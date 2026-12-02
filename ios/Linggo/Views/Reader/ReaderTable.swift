@@ -7,13 +7,57 @@ struct ReaderStyle: Equatable {
     var fontSize: Double
     var lineHeight: Double
     var justified: Bool
-    var sepia: Bool
+    var palette: Palette
     var showTranslation: Bool
     var vocabMode: Bool
 
-    var textColor: UIColor { sepia ? UIColor(red: 0.36, green: 0.27, blue: 0.21, alpha: 1) : .label }
-    var secondaryColor: UIColor { sepia ? UIColor(red: 0.55, green: 0.45, blue: 0.34, alpha: 1) : .secondaryLabel }
-    var background: UIColor { sepia ? UIColor(red: 0.957, green: 0.925, blue: 0.847, alpha: 1) : .systemBackground }
+    /// 阅读配色：都避开纯黑纯白，护眼纸张色是默认
+    enum Palette: Equatable {
+        case paper, light, softDark
+    }
+
+    private static func rgb(_ hex: UInt32) -> UIColor {
+        UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+
+    var background: UIColor {
+        switch palette {
+        case .paper: return Self.rgb(0xF4ECD8)
+        case .light: return Self.rgb(0xFAFAF7)
+        case .softDark: return Self.rgb(0x22211F)
+        }
+    }
+    var textColor: UIColor {
+        switch palette {
+        case .paper: return Self.rgb(0x3B3024)
+        case .light: return Self.rgb(0x26262A)
+        case .softDark: return Self.rgb(0xD6D0C4)
+        }
+    }
+    var secondaryColor: UIColor {
+        switch palette {
+        case .paper: return Self.rgb(0x7F6E58)
+        case .light: return Self.rgb(0x6E6E73)
+        case .softDark: return Self.rgb(0x8F897E)
+        }
+    }
+    /// 朗读高亮色：只给字上色 + 下划线，不铺整块底色
+    var accent: UIColor {
+        switch palette {
+        case .paper: return Self.rgb(0xB0571A)
+        case .light: return Self.rgb(0x1E6FD9)
+        case .softDark: return Self.rgb(0xE8A95B)
+        }
+    }
+    /// 点中的词 / 对齐的中文
+    var selectColor: UIColor {
+        switch palette {
+        case .paper: return Self.rgb(0x2F7D5B)
+        case .light: return Self.rgb(0xC2410C)
+        case .softDark: return Self.rgb(0x7FC8A9)
+        }
+    }
 }
 
 /// SwiftUI 包一层 UITableView：一段一行、按需渲染，几万段的大书也不卡（替代网页版 setTimeout 分块渲染，#12）。
@@ -263,7 +307,7 @@ final class ReaderTableController: UITableViewController {
         let ps = NSMutableParagraphStyle()
         ps.lineSpacing = max(0, CGFloat(style.fontSize) * CGFloat(style.lineHeight - 1.3))
         ps.alignment = para.isHeading ? .center : (style.justified ? .justified : .natural)
-        ps.hyphenationFactor = style.justified ? 0.6 : 0.2
+        ps.hyphenationFactor = style.justified ? 0.9 : 0.2
 
         let tps = NSMutableParagraphStyle()
         tps.lineSpacing = ps.lineSpacing * 0.5
@@ -272,7 +316,6 @@ final class ReaderTableController: UITableViewController {
 
         let out = NSMutableAttributedString()
         var starts: [Int: Int] = [:]
-        let tint = UIColor.tintColor
         let showTrans = style.showTranslation && !para.isHeading
         let transFont = UIFont.systemFont(ofSize: CGFloat(style.fontSize) * 0.78)
 
@@ -291,22 +334,31 @@ final class ReaderTableController: UITableViewController {
             out.append(NSAttributedString(string: s, attributes: attrs))
             let len = (s as NSString).length
 
+            // 高亮只用字色和下划线：底色在大行距下会铺成一整块方块（真机反馈）
             if i == sentence {
-                out.addAttribute(.backgroundColor, value: tint.withAlphaComponent(0.10), range: NSRange(location: start, length: len))
+                out.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue,
+                                   .underlineColor: style.accent.withAlphaComponent(0.35)],
+                                  range: NSRange(location: start, length: len))
                 if let w = word, w.location + w.length <= len {
-                    out.addAttribute(.backgroundColor, value: tint.withAlphaComponent(0.32),
-                                     range: NSRange(location: start + w.location, length: w.length))
+                    out.addAttributes([.foregroundColor: style.accent,
+                                       .underlineStyle: NSUnderlineStyle.thick.rawValue,
+                                       .underlineColor: style.accent],
+                                      range: NSRange(location: start + w.location, length: w.length))
                 }
             }
             if let sel = selection, sel.sentenceIndex == i, sel.range.location + sel.range.length <= len {
-                out.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.45),
-                                 range: NSRange(location: start + sel.range.location, length: sel.range.length))
+                out.addAttributes([.foregroundColor: style.selectColor,
+                                   .underlineStyle: NSUnderlineStyle.thick.rawValue,
+                                   .underlineColor: style.selectColor],
+                                  range: NSRange(location: start + sel.range.location, length: sel.range.length))
             }
             if style.vocabMode && !para.isHeading {
+                // 遮词：字透明 + 虚线下划线，留出空位
                 for t in Tokenizer.words(in: s) where model.isMasked(sentence: i, token: t) {
                     let r = NSRange(location: start + t.range.location, length: t.range.length)
                     out.addAttributes([.foregroundColor: UIColor.clear,
-                                       .backgroundColor: style.secondaryColor.withAlphaComponent(0.22)], range: r)
+                                       .underlineStyle: NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDash.rawValue,
+                                       .underlineColor: style.secondaryColor], range: r)
                 }
             }
 
@@ -328,8 +380,10 @@ final class ReaderTableController: UITableViewController {
                 ]))
                 if let f = focus, f.s == i, let span = model.alignments[i]?.first(where: { $0.en == f.loc }),
                    model.translations[i] != nil {
-                    out.addAttribute(.backgroundColor, value: UIColor.systemOrange.withAlphaComponent(0.3),
-                                     range: NSRange(location: tStart + span.cn.location, length: span.cn.length))
+                    out.addAttributes([.foregroundColor: style.selectColor,
+                                       .underlineStyle: NSUnderlineStyle.single.rawValue,
+                                       .underlineColor: style.selectColor],
+                                      range: NSRange(location: tStart + span.cn.location, length: span.cn.length))
                 }
                 if i != para.sentences.upperBound - 1 {
                     out.append(NSAttributedString(string: "\n", attributes: [.font: transFont, .paragraphStyle: tps]))

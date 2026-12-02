@@ -13,8 +13,8 @@ final class AppSettings: ObservableObject {
             switch self {
             case .system: return "跟随系统"
             case .light: return "白天"
-            case .dark: return "夜间"
-            case .sepia: return "护眼"
+            case .dark: return "柔和夜间"
+            case .sepia: return "护眼纸张"
             }
         }
         var colorScheme: ColorScheme? {
@@ -59,7 +59,7 @@ final class AppSettings: ObservableObject {
     @Published var fontSize: Double { didSet { UserDefaults.standard.set(fontSize, forKey: "fontSize") } }
     @Published var lineHeight: Double { didSet { UserDefaults.standard.set(lineHeight, forKey: "lineHeight") } }
     @Published var textAlignRaw: String { didSet { UserDefaults.standard.set(textAlignRaw, forKey: "textAlign") } }
-    @Published var themeRaw: String { didSet { UserDefaults.standard.set(themeRaw, forKey: "theme") } }
+    @Published var themeRaw: String { didSet { UserDefaults.standard.set(themeRaw, forKey: "theme2") } }
     @Published var bilingual: Bool { didSet { UserDefaults.standard.set(bilingual, forKey: "bilingual") } }
     @Published var readingModeRaw: String { didSet { UserDefaults.standard.set(readingModeRaw, forKey: "readingMode") } }
     @Published var speed: Double { didSet { UserDefaults.standard.set(speed, forKey: "speed") } }
@@ -79,7 +79,8 @@ final class AppSettings: ObservableObject {
         fontSize = d.object(forKey: "fontSize") == nil ? 19 : d.double(forKey: "fontSize")
         lineHeight = d.object(forKey: "lineHeight") == nil ? 2.05 : d.double(forKey: "lineHeight")
         textAlignRaw = d.string(forKey: "textAlign") ?? TextAlign.left.rawValue
-        themeRaw = d.string(forKey: "theme") ?? Theme.system.rawValue
+        // 默认护眼纸张色（换了新键，旧的「跟随系统」= 纯黑背景不再沿用）
+        themeRaw = d.string(forKey: "theme2") ?? Theme.sepia.rawValue
         bilingual = d.object(forKey: "bilingual") == nil ? false : d.bool(forKey: "bilingual")
         readingModeRaw = d.string(forKey: "readingMode") ?? ReadingMode.normal.rawValue
         speed = d.object(forKey: "speed") == nil ? 1.0 : d.double(forKey: "speed")
@@ -96,7 +97,7 @@ final class AppSettings: ObservableObject {
     }
 
     var theme: Theme {
-        get { Theme(rawValue: themeRaw) ?? .system }
+        get { Theme(rawValue: themeRaw) ?? .sepia }
         set { themeRaw = newValue.rawValue }
     }
     var readingMode: ReadingMode {

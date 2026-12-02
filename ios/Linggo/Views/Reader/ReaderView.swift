@@ -10,6 +10,7 @@ struct ReaderView: View {
     @EnvironmentObject private var player: ReadingPlayer
     @EnvironmentObject private var router: AppRouter
     @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var showChapters = false
     @State private var showSearch = false
@@ -23,9 +24,18 @@ struct ReaderView: View {
 
     private var style: ReaderStyle {
         ReaderStyle(fontSize: settings.fontSize, lineHeight: settings.lineHeight,
-                    justified: settings.textAlign == .justified, sepia: settings.theme == .sepia,
+                    justified: settings.textAlign == .justified, palette: palette,
                     showTranslation: settings.bilingual && settings.readingMode != .immersive,
                     vocabMode: settings.readingMode == .vocab)
+    }
+
+    private var palette: ReaderStyle.Palette {
+        switch settings.theme {
+        case .sepia: return .paper
+        case .light: return .light
+        case .dark: return .softDark
+        case .system: return colorScheme == .dark ? .softDark : .paper
+        }
     }
 
     private var isMine: Bool { player.book?.url == session.book.url }
