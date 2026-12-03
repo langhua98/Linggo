@@ -89,21 +89,25 @@ struct ReaderTable: UIViewControllerRepresentable {
 
 final class ParagraphCell: UITableViewCell {
     static let id = "p"
-    // 自建 TextKit 1 文本栈，换上会画圆角高亮的 layoutManager
-    private let storage = NSTextStorage()
-    let textView: UITextView = {
-        let lm = HighlightLayoutManager()
-        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
-        lm.addTextContainer(container)
-        return UITextView(frame: .zero, textContainer: container)
-    }()
+    // 自建 TextKit 1 文本栈，换上会画圆角高亮的 layoutManager。
+    // 顺序很重要：storage → layoutManager → container 全部连好之后再建 UITextView，
+    // 否则 UITextView 拿不到 textStorage，正文整段空白（1.1.1 出过）。
+    // layoutManager 对 storage 是弱引用，所以 storage 要自己强持有。
+    private let storage: NSTextStorage
+    let textView: UITextView
     private var top: NSLayoutConstraint!
     private var bottom: NSLayoutConstraint!
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        let storage = NSTextStorage()
+        let lm = HighlightLayoutManager()
+        storage.addLayoutManager(lm)
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        lm.addTextContainer(container)
+        self.storage = storage
+        self.textView = UITextView(frame: .zero, textContainer: container)
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        storage.addLayoutManager(textView.layoutManager)
         selectionStyle = .none
         backgroundColor = .clear
         textView.isEditable = false
