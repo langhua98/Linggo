@@ -89,12 +89,21 @@ struct ReaderTable: UIViewControllerRepresentable {
 
 final class ParagraphCell: UITableViewCell {
     static let id = "p"
-    let textView = UITextView(usingTextLayoutManager: false)
+    // 自建 TextKit 1 文本栈，换上会画圆角高亮的 layoutManager
+    private let storage = NSTextStorage()
+    let textView: UITextView = {
+        let lm = HighlightLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        lm.addTextContainer(container)
+        return UITextView(frame: .zero, textContainer: container)
+    }()
     private var top: NSLayoutConstraint!
     private var bottom: NSLayoutConstraint!
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        storage.addLayoutManager(textView.layoutManager)
         selectionStyle = .none
         backgroundColor = .clear
         textView.isEditable = false
@@ -124,6 +133,8 @@ final class ParagraphCell: UITableViewCell {
 }
 
 extension NSAttributedString.Key {
+    static let linggoSentenceHL = NSAttributedString.Key("linggo.hl.sentence")
+    static let linggoWordHL = NSAttributedString.Key("linggo.hl.word")
     static let linggoSentence = NSAttributedString.Key("linggo.sentence")
     static let linggoTranslation = NSAttributedString.Key("linggo.translation")
 }
@@ -334,31 +345,27 @@ final class ReaderTableController: UITableViewController {
             out.append(NSAttributedString(string: s, attributes: attrs))
             let len = (s as NSString).length
 
-            // 高亮只用字色和下划线：底色在大行距下会铺成一整块方块（真机反馈）
+            // 高亮和网页版一样是圆角底色块（句子黄底、当前词蓝框），由 HighlightLayoutManager
+            // 只按文字本身的高度画，不再用 .backgroundColor——那个会把大行距也铺满，成一整块方块
+            let night = style.palette == .softDark
             if i == sentence {
-                out.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue,
-                                   .underlineColor: style.accent.withAlphaComponent(0.35)],
-                                  range: NSRange(location: start, length: len))
+                out.addAttribute(.linggoSentenceHL, value: HighlightStyle.sentence(night: night),
+                                 range: NSRange(location: start, length: len))
                 if let w = word, w.location + w.length <= len {
-                    out.addAttributes([.foregroundColor: style.accent,
-                                       .underlineStyle: NSUnderlineStyle.thick.rawValue,
-                                       .underlineColor: style.accent],
-                                      range: NSRange(location: start + w.location, length: w.length))
+                    out.addAttribute(.linggoWordHL, value: HighlightStyle.speaking(night: night),
+                                     range: NSRange(location: start + w.location, length: w.length))
                 }
             }
             if let sel = selection, sel.sentenceIndex == i, sel.range.location + sel.range.length <= len {
-                out.addAttributes([.foregroundColor: style.selectColor,
-                                   .underlineStyle: NSUnderlineStyle.thick.rawValue,
-                                   .underlineColor: style.selectColor],
-                                  range: NSRange(location: start + sel.range.location, length: sel.range.length))
+                out.addAttribute(.linggoWordHL, value: HighlightStyle.picked(night: night),
+                                 range: NSRange(location: start + sel.range.location, length: sel.range.length))
             }
             if style.vocabMode && !para.isHeading {
-                // 遮词：字透明 + 虚线下划线，留出空位
+                // 遮词：字透明 + 浅灰底块，留出空位
                 for t in Tokenizer.words(in: s) where model.isMasked(sentence: i, token: t) {
                     let r = NSRange(location: start + t.range.location, length: t.range.length)
-                    out.addAttributes([.foregroundColor: UIColor.clear,
-                                       .underlineStyle: NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDash.rawValue,
-                                       .underlineColor: style.secondaryColor], range: r)
+                    out.addAttribute(.foregroundColor, value: UIColor.clear, range: r)
+                    out.addAttribute(.linggoWordHL, value: HighlightStyle.mask(style.secondaryColor), range: r)
                 }
             }
 
@@ -380,10 +387,8 @@ final class ReaderTableController: UITableViewController {
                 ]))
                 if let f = focus, f.s == i, let span = model.alignments[i]?.first(where: { $0.en == f.loc }),
                    model.translations[i] != nil {
-                    out.addAttributes([.foregroundColor: style.selectColor,
-                                       .underlineStyle: NSUnderlineStyle.single.rawValue,
-                                       .underlineColor: style.selectColor],
-                                      range: NSRange(location: tStart + span.cn.location, length: span.cn.length))
+                    out.addAttribute(.linggoWordHL, value: HighlightStyle.aligned(night: night),
+                                     range: NSRange(location: tStart + span.cn.location, length: span.cn.length))
                 }
                 if i != para.sentences.upperBound - 1 {
                     out.append(NSAttributedString(string: "\n", attributes: [.font: transFont, .paragraphStyle: tps]))
@@ -525,5 +530,96 @@ extension UIFont {
     func withDesign(_ design: UIFontDescriptor.SystemDesign) -> UIFont {
         guard let d = fontDescriptor.withDesign(design) else { return self }
         return UIFont(descriptor: d, size: pointSize)
+    }
+}
+
+// MARK: - 圆角高亮（对应网页版 #sent-hl 黄底 / .word.tts-word 蓝框 / .word.active）
+
+final class HighlightStyle: NSObject {
+    let fill: UIColor
+    let stroke: UIColor?
+    let radius: CGFloat
+    let padX: CGFloat
+    let padY: CGFloat
+
+    init(fill: UIColor, stroke: UIColor? = nil, radius: CGFloat, padX: CGFloat, padY: CGFloat) {
+        self.fill = fill; self.stroke = stroke; self.radius = radius; self.padX = padX; self.padY = padY
+    }
+
+    private static func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> UIColor {
+        UIColor(red: r / 255, green: g / 255, blue: b / 255, alpha: a)
+    }
+
+    /// 当前句：暖黄底（网页 rgba(255,206,74,.46) / 夜间 rgba(255,190,55,.24)）
+    static func sentence(night: Bool) -> HighlightStyle {
+        HighlightStyle(fill: night ? c(255, 190, 55, 0.24) : c(255, 206, 74, 0.46), radius: 7, padX: 2, padY: 2)
+    }
+    /// 正在读的词：深一点的蓝底 + 蓝框
+    static func speaking(night: Bool) -> HighlightStyle {
+        night ? HighlightStyle(fill: c(96, 165, 250, 0.28), stroke: c(96, 165, 250, 0.6), radius: 5, padX: 2, padY: 1)
+              : HighlightStyle(fill: c(37, 99, 235, 0.22), stroke: c(37, 99, 235, 0.55), radius: 5, padX: 2, padY: 1)
+    }
+    /// 点中的词：浅蓝底 + 蓝框
+    static func picked(night: Bool) -> HighlightStyle {
+        night ? HighlightStyle(fill: c(96, 165, 250, 0.2), stroke: c(96, 165, 250, 0.55), radius: 5, padX: 3, padY: 2)
+              : HighlightStyle(fill: c(37, 99, 235, 0.16), stroke: c(37, 99, 235, 0.5), radius: 5, padX: 3, padY: 2)
+    }
+    /// 对齐的中文：橙底
+    static func aligned(night: Bool) -> HighlightStyle {
+        HighlightStyle(fill: night ? c(251, 146, 60, 0.3) : c(251, 146, 60, 0.28), radius: 4, padX: 1, padY: 1)
+    }
+    static func mask(_ color: UIColor) -> HighlightStyle {
+        HighlightStyle(fill: color.withAlphaComponent(0.18), radius: 4, padX: 0, padY: 0)
+    }
+}
+
+/// 只按字的高度（字体行高）画圆角底，不含行距；先画句子层再画词层
+final class HighlightLayoutManager: NSLayoutManager {
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+        guard let storage = textStorage, storage.length > 0 else { return }
+        let chars = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        for key in [NSAttributedString.Key.linggoSentenceHL, .linggoWordHL] {
+            storage.enumerateAttribute(key, in: chars) { value, range, _ in
+                guard let hl = value as? HighlightStyle else { return }
+                draw(hl, characters: range, storage: storage, origin: origin)
+            }
+        }
+    }
+
+    private func draw(_ hl: HighlightStyle, characters range: NSRange, storage: NSTextStorage, origin: CGPoint) {
+        let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return }
+        enumerateLineFragments(forGlyphRange: glyphs) { lineRect, _, container, lineGlyphs, _ in
+            var part = NSIntersectionRange(lineGlyphs, glyphs)
+            guard part.length > 0 else { return }
+            // 行尾的空格不算进高亮
+            while part.length > 0 {
+                let ci = self.characterIndexForGlyph(at: part.location + part.length - 1)
+                guard ci < storage.length,
+                      let u = Unicode.Scalar((storage.string as NSString).character(at: ci)),
+                      CharacterSet.whitespacesAndNewlines.contains(u) else { break }
+                part.length -= 1
+            }
+            guard part.length > 0 else { return }
+            let r = self.boundingRect(forGlyphRange: part, in: container)
+            let ci = self.characterIndexForGlyph(at: part.location)
+            let font = (storage.attribute(.font, at: min(ci, storage.length - 1), effectiveRange: nil) as? UIFont)
+                ?? .systemFont(ofSize: 17)
+            // 按基线定上下边：基线 - 上伸部 到 基线 - 下伸部，行距和段前距都不算进去
+            let baseline = lineRect.minY + self.location(forGlyphAt: part.location).y
+            let top = baseline - font.ascender
+            let h = font.ascender - font.descender
+            let rect = CGRect(x: r.minX - hl.padX + origin.x, y: top - hl.padY + origin.y,
+                              width: r.width + hl.padX * 2, height: h + hl.padY * 2)
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: hl.radius)
+            hl.fill.setFill()
+            path.fill()
+            if let stroke = hl.stroke {
+                stroke.setStroke()
+                path.lineWidth = 1.5
+                path.stroke()
+            }
+        }
     }
 }
