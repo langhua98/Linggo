@@ -1,0 +1,74 @@
+# XcodeGen 工程描述：CI 上 `xcodegen generate` 生成 Linggo.xcodeproj（生成物不入库）。
+name: Linggo
+options:
+  bundleIdPrefix: io.github.langhua98
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+packages:
+  LinggoCore:
+    path: LinggoCore
+  # 本地 Kokoro-82M 推理（MLX Swift + MisakiSwift 音素化）
+  KokoroSwift:
+    url: https://github.com/mlalma/kokoro-ios.git
+    exactVersion: 1.0.11
+  # App 里直接用到 MLX（GPU 缓存 / CPU 设备）和 NpyzReader（读音色包），必须直接链接，
+  # 版本和 kokoro-ios 1.0.11 的 Package.swift 里锁定的一致
+  mlx-swift:
+    url: https://github.com/ml-explore/mlx-swift
+    exactVersion: 0.30.2
+  MLXUtilsLibrary:
+    url: https://github.com/mlalma/MLXUtilsLibrary.git
+    exactVersion: 0.0.6
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # 版本号：每次改完代码发布前都要升（用户要求）。小改动升第三位，新功能升第二位。
+    # 构建号 CURRENT_PROJECT_VERSION 由 CI 用运行序号覆盖，每次编译自动 +1。
+    MARKETING_VERSION: "1.1.2"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+targets:
+  Linggo:
+    type: application
+    platform: iOS
+    sources:
+      - path: Linggo
+    dependencies:
+      - package: LinggoCore
+      - package: KokoroSwift
+        product: KokoroSwift
+        embed: true   # 它是 .dynamic 产品，Xcode 不会自动拷进 Frameworks/，不嵌入启动就崩
+      - package: mlx-swift
+        product: MLX
+      - package: MLXUtilsLibrary
+        product: MLXUtilsLibrary
+    info:
+      path: Linggo/Info.plist
+      properties:
+        CFBundleDisplayName: Linggo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIBackgroundModes: [audio]
+        UIApplicationSupportsIndirectInputEvents: true
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        LSSupportsOpeningDocumentsInPlace: false
+        UISupportsDocumentBrowser: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.langhua98.linggo
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_PREVIEWS: YES
+        SWIFT_EMIT_LOC_STRINGS: NO
